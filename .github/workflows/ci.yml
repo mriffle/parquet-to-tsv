@@ -1,0 +1,136 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: lint + type-check + tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # setuptools-scm derives the version from `git describe`, which
+          # needs full history (and tags) to work correctly.
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Create virtualenv and install
+        run: |
+          python -m venv venv
+          ./venv/bin/pip install --upgrade pip wheel
+          ./venv/bin/pip install -e ".[dev]"
+
+      - name: Ruff (lint)
+        run: ./venv/bin/ruff check .
+
+      - name: Mypy (type-check)
+        run: ./venv/bin/mypy
+
+      - name: Pytest
+        run: ./venv/bin/pytest -ra
+
+  docker:
+    name: build + smoke-test docker image
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute version
+        id: version
+        run: |
+          # Strip any leading "v" so the value is PEP 440-compatible.
+          raw="$(git describe --tags --always --dirty 2>/dev/null || true)"
+          if [ -z "$raw" ]; then
+            raw="0.0.0+unknown"
+          fi
+          value="${raw#v}"
+          echo "value=${value}" >> "$GITHUB_OUTPUT"
+          echo "Resolved build version: ${value}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: parquet-to-tsv:ci
+          build-args: |
+            VERSION=${{ steps.version.outputs.value }}
+
+      - name: Verify --version reports the expected build version
+        run: |
+          out="$(docker run --rm parquet-to-tsv:ci parquet-to-tsv --version)"
+          echo "Image reports: ${out}"
+          expected="parquet-to-tsv ${{ steps.version.outputs.value }}"
+          if [ "${out}" != "${expected}" ]; then
+            echo "::error::Version mismatch. Expected '${expected}', got '${out}'"
+            exit 1
+          fi
+
+      - name: Verify -v short flag also works
+        run: |
+          docker run --rm parquet-to-tsv:ci parquet-to-tsv -v
+
+      - name: Verify --help exits zero (default CMD)
+        run: |
+          docker run --rm parquet-to-tsv:ci
+
+      - name: End-to-end conversion through a mounted volume
+        run: |
+          mkdir -p data
+          docker run --rm -v "$PWD/data":/work parquet-to-tsv:ci python3 -c \
+            "import pyarrow as pa, pyarrow.parquet as pq; \
+             pq.write_table(pa.table({'a':[1,2,3],'b':['x','y','z']}), '/work/in.parquet')"
+          docker run --rm -v "$PWD/data":/work parquet-to-tsv:ci \
+            parquet-to-tsv in.parquet out.tsv
+          expected=$'a\tb\n1\tx\n2\ty\n3\tz'
+          actual="$(cat data/out.tsv)"
+          if [ "${actual}" != "${expected}" ]; then
+            echo "::error::TSV output did not match expected."
+            echo "expected:"; printf '%s\n' "${expected}"
+            echo "actual:"; cat data/out.tsv
+            exit 1
+          fi
+
+      - name: Verify failure exits non-zero (illegal char)
+        run: |
+          mkdir -p bad
+          docker run --rm -v "$PWD/bad":/work parquet-to-tsv:ci python3 -c \
+            "import pyarrow as pa, pyarrow.parquet as pq; \
+             pq.write_table(pa.table({'a':['ok','has\ttab']}), '/work/bad.parquet')"
+          set +e
+          docker run --rm -v "$PWD/bad":/work parquet-to-tsv:ci \
+            parquet-to-tsv bad.parquet bad.tsv
+          rc=$?
+          set -e
+          if [ "${rc}" = "0" ]; then
+            echo "::error::Expected non-zero exit on illegal char, got 0"
+            exit 1
+          fi
+          if [ -e bad/bad.tsv ] || ls bad/bad.tsv.* >/dev/null 2>&1; then
+            echo "::error::Failed conversion left output artifacts behind"
+            ls -la bad/
+            exit 1
+          fi

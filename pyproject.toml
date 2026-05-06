@@ -1,0 +1,124 @@
+[build-system]
+requires = ["setuptools>=68", "setuptools-scm>=8", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "parquet-to-tsv"
+dynamic = ["version"]
+description = "Streaming, validating Parquet to TSV converter for computational workflows."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [{ name = "Michael Riffle" }]
+dependencies = [
+    "pyarrow>=15,<22",
+]
+
+[tool.setuptools_scm]
+# When git history is available (local dev / CI checkout with fetch-depth: 0),
+# version is derived from `git describe`. When unavailable (e.g. inside a
+# Docker build context that excludes .git), callers should pass
+# SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PARQUET_TO_TSV. As a final safety net we
+# fall back to a clearly-marked placeholder rather than failing the build.
+fallback_version = "0.0.0+unknown"
+
+[project.scripts]
+parquet-to-tsv = "parquet_to_tsv.cli:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=5",
+    "ruff>=0.6",
+    "mypy>=1.10",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-markers --strict-config"
+testpaths = ["tests"]
+xfail_strict = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# Maximum linting: enable a broad set of rule families, then ignore only what conflicts.
+select = [
+    "F",     # pyflakes
+    "E", "W", # pycodestyle
+    "I",     # isort
+    "N",     # pep8-naming
+    "D",     # pydocstyle
+    "UP",    # pyupgrade
+    "ANN",   # flake8-annotations
+    "ASYNC", # flake8-async
+    "S",     # flake8-bandit
+    "B",     # flake8-bugbear
+    "A",     # flake8-builtins
+    "C4",    # flake8-comprehensions
+    "DTZ",   # flake8-datetimez
+    "EM",    # flake8-errmsg
+    "EXE",   # flake8-executable
+    "ISC",   # flake8-implicit-str-concat
+    "ICN",   # flake8-import-conventions
+    "G",     # flake8-logging-format
+    "INP",   # flake8-no-pep420
+    "PIE",   # flake8-pie
+    "T20",   # flake8-print
+    "PT",    # flake8-pytest-style
+    "Q",     # flake8-quotes
+    "RSE",   # flake8-raise
+    "RET",   # flake8-return
+    "SLF",   # flake8-self
+    "SIM",   # flake8-simplify
+    "TID",   # flake8-tidy-imports
+    "TCH",   # flake8-type-checking
+    "ARG",   # flake8-unused-arguments
+    "PTH",   # flake8-use-pathlib
+    "ERA",   # eradicate
+    "PL",    # pylint
+    "TRY",   # tryceratops
+    "FLY",   # flynt
+    "PERF",  # perflint
+    "RUF",   # ruff-specific
+]
+ignore = [
+    "D203",   # one-blank-line-before-class — conflicts with D211
+    "D213",   # multi-line-summary-second-line — conflicts with D212
+    "ISC001", # conflicts with formatter
+    "COM812", # conflicts with formatter
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = [
+    "S101",    # asserts are fine in tests
+    "D",       # docstrings not required in tests
+    "ANN",     # annotations not required in tests
+    "PLR2004", # magic numbers fine in tests
+    "SLF001",  # private access ok in tests
+    "INP001",  # implicit namespace ok for tests dir
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+warn_unreachable = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_reexport = true
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+# pyarrow does not ship a py.typed marker, so silence the import-untyped
+# error and let pyarrow surfaces be Any at the boundary. Everything we own
+# remains under full strict mode.
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
