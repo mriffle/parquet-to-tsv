@@ -77,14 +77,24 @@ parquet-to-tsv --version
 ## Running the Docker image
 
 A Dockerfile based on `ubuntu:24.04` is included. Released images are
-published to GitHub Container Registry on every release.
+published to **three** registries on every release — Docker Hub, GitHub
+Container Registry, and Quay.io. All three are byte-identical (built
+once, pushed three times).
 
 ### Pull the published image
 
 ```bash
+# Docker Hub
+docker pull mriffle/parquet-to-tsv:latest
+docker pull mriffle/parquet-to-tsv:1.2.3   # pin to a specific release
+
+# GitHub Container Registry
 docker pull ghcr.io/mriffle/parquet-to-tsv:latest
-# or pin to a specific release
 docker pull ghcr.io/mriffle/parquet-to-tsv:1.2.3
+
+# Quay.io
+docker pull quay.io/protio/parquet-to-tsv:latest
+docker pull quay.io/protio/parquet-to-tsv:1.2.3
 ```
 
 ### Build it yourself
@@ -139,8 +149,12 @@ git push origin v1.2.3
 # Then create a GitHub Release from that tag (UI or `gh release create`).
 ```
 
-The Release workflow then builds and pushes
-`ghcr.io/mriffle/parquet-to-tsv:1.2.3`, `:1.2`, `:1`, and `:latest`.
+The Release workflow then builds the image once and pushes it to all
+three registries with the tags `:1.2.3`, `:1.2`, `:1`, and `:latest`:
+
+- `mriffle/parquet-to-tsv:*` (Docker Hub)
+- `ghcr.io/mriffle/parquet-to-tsv:*` (GitHub Container Registry)
+- `quay.io/protio/parquet-to-tsv:*` (Quay.io)
 
 ## Development
 

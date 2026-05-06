@@ -196,9 +196,20 @@ docker run --rm parquet-to-tsv
 The container runs as root; pass `--user "$(id -u):$(id -g)"` if you
 need host-user ownership of mounted output files.
 
-Released images are published to **`ghcr.io/mriffle/parquet-to-tsv`**,
-tagged with the release version, `<major>.<minor>`, `<major>`, and
-`latest`.
+Released images are built once and pushed to **three** registries with
+identical content (same digest), tagged with the release version,
+`<major>.<minor>`, `<major>`, and `latest`:
+
+- **Docker Hub:** `mriffle/parquet-to-tsv`
+- **GHCR:** `ghcr.io/mriffle/parquet-to-tsv`
+- **Quay.io:** `quay.io/protio/parquet-to-tsv` (note: `protio`
+  namespace, not `mriffle` — this is hardcoded in `release.yml`, not
+  derived from `github.repository`)
+
+Auth:
+- GHCR — workflow's default `GITHUB_TOKEN` (`packages: write`)
+- Docker Hub — `secrets.DOCKERHUB_USERNAME` / `secrets.DOCKERHUB_PASSWORD`
+- Quay.io — `secrets.QUAY_USER` / `secrets.QUAY_PASSWORD`
 
 ## Versioning
 
@@ -237,6 +248,9 @@ before the job exits.
   CMD, an end-to-end conversion through a mounted volume, and that an
   illegal-char failure exits non-zero with no output artifacts.
 - `.github/workflows/release.yml` — runs on GitHub release publish.
-  Logs in to GHCR with the default `GITHUB_TOKEN`
-  (`packages: write` permission), builds with the release tag as
-  `VERSION`, pushes multi-tagged image, then pulls and verifies.
+  Logs in to GHCR (default `GITHUB_TOKEN`, `packages: write`), Docker
+  Hub (`secrets.DOCKERHUB_USERNAME` / `secrets.DOCKERHUB_PASSWORD`), and
+  Quay.io (`secrets.QUAY_USER` / `secrets.QUAY_PASSWORD`), builds the
+  image once with the release tag as `VERSION`, pushes the same
+  multi-tagged image to all three registries, then pulls each and
+  verifies `--version` round-trips.

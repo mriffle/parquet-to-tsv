@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   publish:
-    name: build + push image to GHCR
+    name: build + push image to GHCR, Docker Hub, and Quay.io
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -37,11 +37,15 @@ jobs:
           echo "value=${v}" >> "$GITHUB_OUTPUT"
           echo "Building release version: ${v}"
 
-      - name: Lowercase image name (GHCR requires lowercase)
+      - name: Image names (registries require lowercase)
         id: img
         run: |
-          name="$(echo 'ghcr.io/${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
-          echo "name=${name}" >> "$GITHUB_OUTPUT"
+          repo="$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+          echo "ghcr=ghcr.io/${repo}" >> "$GITHUB_OUTPUT"
+          echo "dockerhub=${repo}" >> "$GITHUB_OUTPUT"
+          # Quay namespace ("protio") differs from the GitHub owner, so
+          # hardcode the full path instead of deriving it.
+          echo "quay=quay.io/protio/parquet-to-tsv" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -53,11 +57,31 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          # No `registry:` field defaults to docker.io (Docker Hub).
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_PASSWORD }}
+
+      - name: Log in to Quay.io
+        uses: docker/login-action@v3
+        with:
+          registry: quay.io
+          username: ${{ secrets.QUAY_USER }}
+          password: ${{ secrets.QUAY_PASSWORD }}
+
       - name: Image metadata + tags
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ steps.img.outputs.name }}
+          # Listing all images here makes metadata-action emit the same
+          # set of tags for each, so a single build-push step can publish
+          # to all three registries.
+          images: |
+            ${{ steps.img.outputs.ghcr }}
+            ${{ steps.img.outputs.dockerhub }}
+            ${{ steps.img.outputs.quay }}
           tags: |
             type=raw,value=${{ steps.version.outputs.value }}
             type=raw,value=latest
@@ -81,10 +105,29 @@ jobs:
           build-args: |
             VERSION=${{ steps.version.outputs.value }}
 
-      - name: Verify pushed image reports the expected version
+      - name: Verify pushed image (GHCR) reports the expected version
         run: |
           set -euxo pipefail
-          docker pull "${{ steps.img.outputs.name }}:${{ steps.version.outputs.value }}"
-          out="$(docker run --rm "${{ steps.img.outputs.name }}:${{ steps.version.outputs.value }}" parquet-to-tsv --version)"
+          ref="${{ steps.img.outputs.ghcr }}:${{ steps.version.outputs.value }}"
+          docker pull "${ref}"
+          out="$(docker run --rm "${ref}" parquet-to-tsv --version)"
+          expected="parquet-to-tsv ${{ steps.version.outputs.value }}"
+          test "${out}" = "${expected}"
+
+      - name: Verify pushed image (Docker Hub) reports the expected version
+        run: |
+          set -euxo pipefail
+          ref="${{ steps.img.outputs.dockerhub }}:${{ steps.version.outputs.value }}"
+          docker pull "${ref}"
+          out="$(docker run --rm "${ref}" parquet-to-tsv --version)"
+          expected="parquet-to-tsv ${{ steps.version.outputs.value }}"
+          test "${out}" = "${expected}"
+
+      - name: Verify pushed image (Quay.io) reports the expected version
+        run: |
+          set -euxo pipefail
+          ref="${{ steps.img.outputs.quay }}:${{ steps.version.outputs.value }}"
+          docker pull "${ref}"
+          out="$(docker run --rm "${ref}" parquet-to-tsv --version)"
           expected="parquet-to-tsv ${{ steps.version.outputs.value }}"
           test "${out}" = "${expected}"
