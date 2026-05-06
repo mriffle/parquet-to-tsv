@@ -86,6 +86,12 @@ parquet-to-tsv [-h] [-v] [--null-string NULL_STRING]
 ./venv/bin/parquet-to-tsv input.parquet output.tsv        # run the CLI
 ```
 
+When passing `VERSION` to `docker build`, the value must be valid PEP 440
+(setuptools-scm rejects bare commit SHAs). For local builds, omit the
+build-arg and accept the `0.0.0+unknown` fallback, or pass an explicit
+PEP 440 string (e.g. `--build-arg VERSION=1.2.3` or
+`--build-arg VERSION=0.0.0+g$(git rev-parse --short HEAD)`).
+
 CI runs ruff + mypy + pytest, then builds the Docker image and verifies
 it end-to-end. Don't merge work that hasn't passed all three locally.
 
@@ -167,9 +173,13 @@ minimal `entrypoint.sh` containing `exec "$@"`, so anything after the
 image name is the command. Default `WORKDIR` is `/work`.
 
 ```bash
-# Build (VERSION is required for --version to report something useful;
-# see Versioning below)
-docker build --build-arg VERSION="$(git describe --tags --always --dirty)" \
+# Build. Without --build-arg VERSION, the image reports the
+# "0.0.0+unknown" fallback; that's fine for ad-hoc builds. To stamp a
+# specific version, pass a valid PEP 440 string (a bare commit SHA is
+# NOT valid PEP 440 and will be rejected by setuptools-scm):
+docker build -t parquet-to-tsv .
+docker build --build-arg VERSION=1.2.3 -t parquet-to-tsv .
+docker build --build-arg VERSION="0.0.0+g$(git rev-parse --short HEAD)" \
              -t parquet-to-tsv .
 
 # Convert ./data.parquet -> ./data.tsv

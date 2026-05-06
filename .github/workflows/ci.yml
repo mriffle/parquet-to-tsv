@@ -58,12 +58,18 @@ jobs:
       - name: Compute version
         id: version
         run: |
-          # Strip any leading "v" so the value is PEP 440-compatible.
-          raw="$(git describe --tags --always --dirty 2>/dev/null || true)"
-          if [ -z "$raw" ]; then
-            raw="0.0.0+unknown"
+          # setuptools-scm validates SETUPTOOLS_SCM_PRETEND_VERSION_FOR_* as
+          # PEP 440. A bare short SHA like "7e2bc03" is not valid PEP 440 and
+          # is rejected. Build a valid string in every case:
+          #   * on a tagged commit: use the tag (with leading "v" stripped)
+          #   * otherwise:           use "0.0.0+g<sha>" (a valid PEP 440
+          #                          local version)
+          if tag="$(git describe --tags --exact-match HEAD 2>/dev/null)"; then
+            value="${tag#v}"
+          else
+            sha="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+            value="0.0.0+g${sha}"
           fi
-          value="${raw#v}"
           echo "value=${value}" >> "$GITHUB_OUTPUT"
           echo "Resolved build version: ${value}"
 

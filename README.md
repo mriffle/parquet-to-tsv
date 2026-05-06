@@ -90,11 +90,13 @@ docker pull ghcr.io/mriffle/parquet-to-tsv:1.2.3
 ### Build it yourself
 
 ```bash
+# The default fallback "0.0.0+unknown" is fine for ad-hoc local builds.
 docker build -t parquet-to-tsv .
-# Or stamp it with a specific version (otherwise --version reports the
-# fallback "0.0.0+unknown"):
-docker build --build-arg VERSION="$(git describe --tags --always --dirty)" \
-             -t parquet-to-tsv .
+
+# To stamp the image with a specific PEP 440 version (e.g. matching a
+# release tag — VERSION must be valid PEP 440, so a bare commit SHA will
+# be rejected):
+docker build --build-arg VERSION=1.2.3 -t parquet-to-tsv .
 ```
 
 ### Use it
